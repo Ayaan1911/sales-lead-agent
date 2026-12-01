@@ -1,0 +1,34 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# n8n local data
+.n8n/
+n8n_data/
+database.sqlite*
+
+# Credential exports (n8n export:credentials)
+credentials*.json
+**/credentials/
+
+# OAuth client secrets (Google)
+client_secret*.json
+client_secrets*.json
+token.json
+
+# Exported lead data
+leads/
+exports/
+*leads*.csv
+*leads*.xlsx
+*leads*.json
+!workflows/*.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
