@@ -25,7 +25,6 @@ exports/
 *leads*.csv
 *leads*.xlsx
 *leads*.json
-!workflows/*.json
 
 # OS / editor
 .DS_Store

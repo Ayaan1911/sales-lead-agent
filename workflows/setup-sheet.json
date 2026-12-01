@@ -1,0 +1,103 @@
+{
+  "id": "SalesSheetSetup1",
+  "name": "Setup sheet (run once)",
+  "nodes": [
+    {
+      "id": "b1f0c0a1-0101-4000-8000-000000000101",
+      "name": "Run setup",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b1f0c0a1-0102-4000-8000-000000000102",
+      "name": "Add leads tab",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "6gqDmjlTXcBA2mUU",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 30000
+        },
+        "method": "POST",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/SPREADSHEET_ID_PLACEHOLDER:batchUpdate",
+        "jsonBody": "{\"requests\":[{\"addSheet\":{\"properties\":{\"title\":\"leads\"}}}]}"
+      }
+    },
+    {
+      "id": "b1f0c0a1-0103-4000-8000-000000000103",
+      "name": "Write header row",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "6gqDmjlTXcBA2mUU",
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 30000
+        },
+        "method": "PUT",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/SPREADSHEET_ID_PLACEHOLDER/values/leads!A1:H1?valueInputOption=RAW",
+        "jsonBody": "{\"values\":[[\"found_at\",\"company_name\",\"website\",\"domain\",\"searched_industry\",\"searched_city\",\"source_url\",\"snippet\"]]}"
+      }
+    }
+  ],
+  "connections": {
+    "Run setup": {
+      "main": [
+        [
+          {
+            "node": "Add leads tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add leads tab": {
+      "main": [
+        [
+          {
+            "node": "Write header row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

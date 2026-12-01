@@ -22,8 +22,8 @@ An n8n workflow that takes a target customer profile from a form, finds companie
 ## Phases
 
 1. Foundation: repo, Docker, n8n running, docs
-2. Discovery: form input, Tavily company search
+2. Discovery: form input, Tavily company search, new companies appended to the Google Sheet (`leads` tab)
 3. Enrichment: read websites, DeepSeek fact extraction with source URLs
-4. Scoring: fixed weighted rubric in code, Hot/Warm/Cold, write to Google Sheets
+4. Scoring: fixed weighted rubric in code, Hot/Warm/Cold; adds scores to the existing Sheet rows
 5. Email drafts: Gmail drafts for Hot leads only
 6. Testing and demo
