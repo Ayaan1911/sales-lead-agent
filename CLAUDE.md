@@ -1,6 +1,6 @@
 # Sales Lead Agent
 
-An n8n workflow that takes a target customer profile from a form, finds companies with Tavily, reads their websites, extracts facts with DeepSeek, scores each lead with a fixed weighted rubric, writes results to Google Sheets and saves Gmail drafts for Hot leads.
+An n8n workflow that takes a target customer profile from a form, finds companies with Tavily, reads their websites, extracts facts with an LLM (provider set in the workflow; Gemini now, DeepSeek later), scores each lead with a fixed weighted rubric, writes results to Google Sheets and saves Gmail drafts for Hot leads.
 
 ## Rules
 

@@ -1,6 +1,6 @@
 # sales-lead-agent
 
-An n8n-based AI agent that finds and qualifies sales leads. A form takes a target customer profile, Tavily finds companies, their websites are read, DeepSeek extracts facts, code scores each lead, results go to Google Sheets, and Hot leads get Gmail drafts (never sent).
+An n8n-based AI agent that finds and qualifies sales leads. A form takes a target customer profile, Tavily finds companies, their websites are read, an LLM extracts facts, code scores each lead, results go to Google Sheets, and Hot leads get Gmail drafts (never sent).
 
 See `CLAUDE.md` for rules and phases, and `docs/target-profile.md` for the draft profile.
 
@@ -14,3 +14,50 @@ docker compose down       # stop (data is kept in the n8n_data volume)
 ```
 
 To delete all n8n data as well: `docker compose down -v`.
+
+## Workflows
+
+| File | Start | What it does |
+|---|---|---|
+| `workflows/setup-sheet.json` | manual, once | Creates the `leads` tab and the discovery headers |
+| `workflows/discovery.json` | form | Finds companies with Tavily and appends new ones |
+| `workflows/enrichment.json` | manual | Reads up to 10 rows with an empty `enriched_at`, fetches their website, extracts facts with an LLM, writes them to the same row |
+
+Before the first enrichment run, add these headers to the `leads` tab from cell `I1` onwards:
+`enriched_at, is_company_website, is_manufacturer, company_name_verified, products, location_found, size_signal, contact_email, contact_phone, evidence, source_pages`
+
+n8n credentials (entered in the n8n UI only): `Google Sheets account` (Google Sheets OAuth2), `Tavily` and `LLM` (both Header Auth, name `Authorization`, value `Bearer <key>`).
+
+The committed workflows contain `SPREADSHEET_ID_PLACEHOLDER`. After importing, pick your spreadsheet in each Google Sheets node, or build local copies outside the repo with the ID filled in:
+
+```
+$env:SPREADSHEET_ID = "<id>"; $env:OUT_DIR = "<folder outside the repo>"
+node code/build-discovery.js; node code/build-enrichment.js
+```
+
+## LLM provider
+
+The provider is set in the **LLM settings** node at the start of the enrichment workflow. It uses the OpenAI-compatible chat completions format.
+
+| Value | Gemini (default) | DeepSeek |
+|---|---|---|
+| `base_url` | `https://generativelanguage.googleapis.com/v1beta/openai/` | `https://api.deepseek.com` |
+| `model` | `gemini-3.5-flash-lite` | `deepseek-flash` |
+
+To switch to DeepSeek, change those two values and replace only the key in the n8n credential `LLM` (keep the name and the `Bearer ` prefix). `use_json_mode` can optionally be set to `true`. Values were taken from the [Gemini](https://ai.google.dev/gemini-api/docs/openai) and [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing) docs; model names change, so check them there. Free-tier limits are shown per project in Google AI Studio; raise `pause_seconds` if you hit HTTP 429.
+
+Changes to `base_url` or `model` made in the n8n UI are overwritten if the workflow is re-imported; change `code/build-enrichment.js` too if you want them to stick.
+
+## Enrichment behaviour
+
+- A fact is kept only if its supporting quote is really on the cited page; otherwise it is `unknown`. This proves the page says it, not that it is true.
+- Business mailboxes only: role addresses (info@, sales@ and similar) or a mailbox named after the company, on the company's domain or a free mail service. Anything else is dropped, including some genuine business addresses.
+- The code checks that a quote is on the page, not that the quote actually supports the claim; spot-check `is_manufacturer`.
+- If neither page can be fetched, or the LLM reply is invalid, the row is written as `unknown`. To retry it, clear its `enriched_at` cell.
+- If the LLM call itself fails (for example HTTP 429 after 5 tries, 5 s apart, the n8n maximum), the row is left empty and picked up on the next run.
+
+## Tests
+
+```
+node --test code/discovery.test.js code/enrichment.test.js
+```

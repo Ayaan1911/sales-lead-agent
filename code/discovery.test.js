@@ -203,6 +203,28 @@ test('document hosts, consultancies and large corporations are excluded, subdoma
   assert.equal(run([hit('https://www.hinganaautocomp.in/', 'Hingna Auto Comp')]).rows.length, 1);
 });
 
+test('company-info, forum and report sites from the Phase 2 test run are excluded', () => {
+  const doms = ['tracxn.com', 'rocketreach.co', 'mycorporateinfo.com', 'iadv.io', 'valuepickr.com',
+    'skyscrapercity.com', 'realestateindia.com', 'msmeindustries.com', 'via-india.com',
+    'industry-report.net', 'dvconsulting.co.in', 'tavily.com'];
+  const { rows, stats } = run(doms.flatMap((x) => [hit(`https://www.${x}/a`), hit(`https://sub.${x}/b`)]));
+  assert.equal(rows.length, 0);
+  assert.equal(stats.excluded_domain, doms.length * 2);
+  assert.ok(d.buildTavilyBody('q').exclude_domains.includes('tracxn.com')); // also blocked at Tavily
+});
+
+test('forum./gst. and similar subdomains are non-company pages; www and real subdomains are not', () => {
+  for (const u of ['https://forum.acmeauto.in/t/1', 'https://gst.acmeauto.in/', 'https://www.forum.acmeauto.in/',
+    'https://blog.acmeauto.in/', 'https://jobs.acmeauto.in/x']) {
+    const { rows, stats } = run([hit(u)]);
+    assert.equal(rows.length, 0, u);
+    assert.equal(stats.non_company, 1, u);
+  }
+  for (const u of ['https://www.acmeauto.in/', 'https://plant2.acmeauto.in/', 'https://acmeauto.in/forum-gears']) {
+    assert.equal(run([hit(u)]).rows.length, 1, u); // incl. "forum" only in the path, not a subdomain
+  }
+});
+
 test('exclusion list has no duplicates and is all lowercase root domains', () => {
   assert.equal(new Set(d.EXCLUDED_DOMAINS).size, d.EXCLUDED_DOMAINS.length);
   for (const x of d.EXCLUDED_DOMAINS) assert.equal(d.rootDomain(x), x, x);

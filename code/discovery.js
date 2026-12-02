@@ -37,7 +37,17 @@ const DOCUMENT_CONSULTING_DOMAINS = [
   'mordorintelligence.com', 'grandviewresearch.com', 'marketsandmarkets.com', 'ibisworld.com',
   'statista.com', 'imarcgroup.com', 'researchandmarkets.com', 'fortunebusinessinsights.com',
   'cleartax.in', 'vakilsearch.com', 'taxguru.in', 'caclubindia.com',
+  // company-info / lead databases, forums, real-estate and report sites seen in test runs
+  'tracxn.com', 'rocketreach.co', 'mycorporateinfo.com', 'iadv.io', 'valuepickr.com',
+  'skyscrapercity.com', 'realestateindia.com', 'msmeindustries.com', 'via-india.com',
+  'industry-report.net', 'dvconsulting.co.in', 'tavily.com',
 ];
+
+// Subdomains that mark a page as a forum, listing or content page, whatever the root domain.
+const NON_COMPANY_SUBDOMAINS = new Set([
+  'forum', 'forums', 'gst', 'blog', 'blogs', 'news', 'jobs', 'careers', 'community', 'wiki',
+  'discuss', 'answers', 'dir', 'directory',
+]);
 
 // Well-known large corporations and multinationals (auto, steel, FMCG, engineering).
 // FIRST-PASS FILTER ONLY: it is a short, incomplete list that just saves Sheet rows and Tavily
@@ -139,6 +149,8 @@ function isNonCompany(result, domain) {
   if (NON_COMPANY_FILE.test(url)) return true;
   const parsed = parseUrl(url);
   if (!parsed || NON_COMPANY_PATH.test(parsed.path)) return true;
+  const sub = parsed.host.slice(0, Math.max(0, parsed.host.length - domain.length - 1));
+  if (sub && sub.split('.').some((label) => NON_COMPANY_SUBDOMAINS.has(label))) return true;
   return LISTICLE_TITLE.test(cleanText(result.title));
 }
 
