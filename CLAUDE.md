@@ -16,14 +16,14 @@ An n8n workflow that takes a target customer profile from a form, finds companie
 
 - `docker-compose.yml` runs n8n locally on 127.0.0.1:5678
 - `workflows/` exported n8n workflow JSON (mounted at `/home/node/workflows`)
-- `code/` code used by workflow Code nodes (scoring etc.)
+- `code/` tested logic, the build scripts that paste it into workflow Code nodes, and `scoring-config.json` (rubric weights and lists)
 - `docs/` target profile and notes
 
 ## Phases
 
 1. Foundation: repo, Docker, n8n running, docs
 2. Discovery: form input, Tavily company search, new companies appended to the Google Sheet (`leads` tab)
-3. Enrichment: read websites, DeepSeek fact extraction with source URLs
-4. Scoring: fixed weighted rubric in code, Hot/Warm/Cold; adds scores to the existing Sheet rows
+3. Enrichment: read websites, LLM fact extraction with source URLs
+4. Scoring: fixed weighted rubric in code (no LLM), gated, Hot/Warm/Cold or Not a lead; adds scores to the existing Sheet rows
 5. Email drafts: Gmail drafts for Hot leads only
 6. Testing and demo

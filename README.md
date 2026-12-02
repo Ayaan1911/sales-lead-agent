@@ -22,9 +22,12 @@ To delete all n8n data as well: `docker compose down -v`.
 | `workflows/setup-sheet.json` | manual, once | Creates the `leads` tab and the discovery headers |
 | `workflows/discovery.json` | form | Finds companies with Tavily and appends new ones |
 | `workflows/enrichment.json` | manual | Reads up to 10 rows with an empty `enriched_at`, fetches their website, extracts facts with an LLM, writes them to the same row |
+| `workflows/scoring.json` | manual | Scores enriched rows with a fixed rubric in code (no LLM) and writes the score and tier to the same row |
 
-Before the first enrichment run, add these headers to the `leads` tab from cell `I1` onwards:
+The `leads` tab needs these headers after the discovery ones: from cell `I1`
 `enriched_at, is_company_website, is_manufacturer, company_name_verified, products, location_found, size_signal, contact_email, contact_phone, evidence, source_pages`
+and from cell `T1`
+`score, tier, score_reasons, scored_at`
 
 n8n credentials (entered in the n8n UI only): `Google Sheets account` (Google Sheets OAuth2), `Tavily` and `LLM` (both Header Auth, name `Authorization`, value `Bearer <key>`).
 
@@ -32,7 +35,7 @@ The committed workflows contain `SPREADSHEET_ID_PLACEHOLDER`. After importing, p
 
 ```
 $env:SPREADSHEET_ID = "<id>"; $env:OUT_DIR = "<folder outside the repo>"
-node code/build-discovery.js; node code/build-enrichment.js
+node code/build-discovery.js; node code/build-enrichment.js; node code/build-scoring.js
 ```
 
 ## LLM provider
@@ -56,8 +59,19 @@ Changes to `base_url` or `model` made in the n8n UI are overwritten if the workf
 - If neither page can be fetched, or the LLM reply is invalid, the row is written as `unknown`. To retry it, clear its `enriched_at` cell.
 - If the LLM call itself fails (for example HTTP 429 after 5 tries, 5 s apart, the n8n maximum), the row is left empty and picked up on the next run.
 
+## Scoring
+
+The rubric, gate and tiers are described in `docs/target-profile.md`. Every weight, threshold, city and keyword is in `code/scoring-config.json`.
+
+To change the rubric: edit the config, run `node code/build-scoring.js` (with `SPREADSHEET_ID` and `OUT_DIR` as above), import the new `scoring.json`, set `rescore_all` to `true` in the **Scoring settings** node and run it.
+
+- By default only rows with an empty `scored_at` are scored. After re-enriching a row, clear its `scored_at` too, or run with `rescore_all`.
+- Headcount and plant counts are read from `size_signal` with simple patterns; unusual wording scores as unknown. Turnover is ignored.
+- Product fit counts keyword matches, so a long product list reaches full points easily, and a trader can match as well as a maker.
+- Location matches place names in the address text; a street such as "Nagpur Road" in another city would count.
+
 ## Tests
 
 ```
-node --test code/discovery.test.js code/enrichment.test.js
+node --test code/discovery.test.js code/enrichment.test.js code/scoring.test.js
 ```

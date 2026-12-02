@@ -1,0 +1,400 @@
+{
+  "id": "SalesScoring0001",
+  "name": "Scoring",
+  "nodes": [
+    {
+      "id": "b3f0c0a3-0001-4000-8000-000000000001",
+      "name": "Run scoring",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b3f0c0a3-0002-4000-8000-000000000002",
+      "name": "Scoring settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "rescore_all",
+              "type": "boolean",
+              "value": false
+            },
+            {
+              "id": "a2",
+              "name": "note",
+              "type": "string",
+              "value": "rescore_all = false scores only rows with an empty scored_at. Set it to true after changing the rubric (rebuild and re-import first) or after re-enriching rows. No LLM is used."
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "b3f0c0a3-0003-4000-8000-000000000003",
+      "name": "Read leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        440,
+        0
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "6gqDmjlTXcBA2mUU",
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID_PLACEHOLDER"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "leads"
+        },
+        "resource": "sheet",
+        "operation": "read",
+        "options": {}
+      }
+    },
+    {
+      "id": "b3f0c0a3-0004-4000-8000-000000000004",
+      "name": "Score rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Scoring logic: a fixed weighted rubric over the enrichment columns. No LLM.\n// Pure functions, no n8n globals. Every weight and list comes from code/scoring-config.json.\n// code/build-scoring.js pastes this file and the config into the workflow's Code node.\n\nconst SCORE_COLUMNS = ['score', 'tier', 'score_reasons', 'scored_at'];\nconst NOT_A_LEAD = 'Not a lead';\nconst NUMBER_WORDS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];\n\n// '' for blank or \"unknown\".\nfunction known(v) {\n  const s = String(v == null ? '' : v).trim();\n  return s.toLowerCase() === 'unknown' ? '' : s;\n}\nfunction isTrue(v) {\n  return known(v).toLowerCase() === 'true';\n}\nfunction words(s) {\n  return ' ' + String(s).toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim() + ' ';\n}\n// Position of a whole word or phrase, allowing a plural \"s\" / \"es\". -1 if absent.\nfunction findWord(hay, needle) {\n  const n = words(needle).trim();\n  const m = new RegExp(` ${n}(s|es)? `).exec(hay);\n  return m ? m.index : -1;\n}\nfunction alternation(list) {\n  return '(?:' + list.map((w) => w.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&').replace(/[ -]+/g, '[ -]+')).join('|') + ')';\n}\nconst part = (name, points, note) => ({ name, points, note });\n\nfunction scoreLocation(value, c) {\n  const text = known(value);\n  if (!text) return part('location', 0, 'unknown');\n  const hay = words(text);\n  const hits = (list) => list\n    .map((p) => ({ p, at: findWord(hay, p) }))\n    .filter((h) => h.at >= 0)\n    .sort((a, b) => a.at - b.at)\n    .map((h) => h.p);\n  const target = hits(c.target_places);\n  if (target.length) return part('location', c.points, target.join(', '));\n  const near = hits(c.partial_places);\n  if (near.length) return part('location', c.partial_points, `${near.join(', ')}: elsewhere in Maharashtra or Chhattisgarh`);\n  return part('location', 0, 'outside the target states');\n}\n\nfunction scoreProducts(value, c) {\n  const text = known(value);\n  if (!text) return part('products', 0, 'unknown');\n  const keywords = Object.values(c.keywords).flat();\n  const distinct = [...new Set(text.split(';').map((p) => words(p)).filter((p) => p.trim()))];\n  const n = distinct.filter((p) => keywords.some((k) => findWord(p, k) >= 0)).length;\n  const table = c.points_by_match_count;\n  return part('products', table[Math.min(n, table.length - 1)], `${n} ${n === 1 ? 'match' : 'matches'}`);\n}\n\n// Reads headcount and number of sites from the size text as stated. Years and turnover are ignored\n// because a number only counts next to a people word or a site word.\n// ponytail: regex on common phrasings; extend the word lists in the config when a real one is missed.\nfunction parseSize(value, c) {\n  const text = known(value).toLowerCase().replace(/(\\d),(?=\\d)/g, '$1');\n  const all = (pattern) => [...text.matchAll(new RegExp(pattern, 'g'))].map((m) => m[1]);\n  const people = alternation(c.employee_words);\n  const employees = [\n    ...all(`(\\\\d+)\\\\s*\\\\+?\\\\s*(?:${alternation(c.employee_adjectives)}\\\\s+){0,3}${people}\\\\b`),\n    ...all(`\\\\b${alternation(c.employee_prefixes)}\\\\s*(?:about|around|over|nearly|approximately|more than)?\\\\s*(\\\\d+)`),\n    ...all(`\\\\b${people}\\\\s*[:=]\\\\s*(\\\\d+)`),\n  ].map(Number);\n  const siteAdj = `(?:${alternation(c.site_adjectives)}\\\\s+){0,3}`;\n  const sites = alternation(c.site_words);\n  const notOutput = '(?!\\\\s*(?:per\\\\b|a day|a month|a year|daily|monthly|annually|sold|produced|/))';\n  const locations = all(`\\\\b(\\\\d+|${NUMBER_WORDS.join('|')})\\\\s*\\\\+?\\\\s+${siteAdj}${sites}\\\\b${notOutput}`)\n    .map((x) => (/^\\d+$/.test(x) ? Number(x) : NUMBER_WORDS.indexOf(x) + 2))\n    .filter((n) => n <= c.max_plausible_locations);\n  return {\n    employees: employees.length ? Math.max(...employees) : null,\n    locations: locations.length ? Math.max(...locations) : null,\n    several: new RegExp(`\\\\b${alternation(c.several_words)}\\\\s+${siteAdj}${sites}\\\\b`).test(text),\n  };\n}\n\nfunction scoreSize(value, c) {\n  if (!known(value)) return part('size', c.unknown_points, 'unknown');\n  const { employees: e, locations: l, several } = parseSize(value, c);\n  const manySites = several || (l !== null && l >= c.min_locations);\n  if (e !== null && e > c.large_above) return part('size', c.low_points, `very large: ${e} people`);\n  if (e !== null && e >= c.min_employees && e <= c.max_employees) return part('size', c.full_points, `${e} people`);\n  if (manySites) return part('size', c.full_points, l !== null && l >= c.min_locations ? `${l} locations` : 'several locations');\n  if (e !== null && e < c.tiny_below) return part('size', c.low_points, `very small: ${e} people`);\n  if (e !== null) return part('size', c.unknown_points, `borderline: ${e} people`);\n  return part('size', c.unknown_points, 'unknown: no headcount or site count stated');\n}\n\nfunction scoreContact(row, c) {\n  if (known(row.contact_email)) return part('contact', c.email_points, 'business email');\n  if (known(row.contact_phone)) return part('contact', c.phone_points, 'phone only');\n  return part('contact', c.none_points, 'none');\n}\n\n// All or nothing: each fact the score relies on needs its quote and page URL in the evidence column.\nfunction scoreEvidence(row, c) {\n  const contact = known(row.contact_email) ? 'contact_email' : 'contact_phone';\n  const used = ['is_manufacturer', 'location_found', 'products', 'size_signal', contact].filter((f) => known(row[f]));\n  const evidence = known(row.evidence);\n  const missing = used.filter((f) => !new RegExp(`(^|\\\\| )${f}: \"[\\\\s\\\\S]*?\" \\\\(https?://\\\\S+\\\\)`).test(evidence));\n  if (!known(row.source_pages)) return part('evidence', 0, 'no source pages');\n  if (missing.length) return part('evidence', 0, `missing for: ${missing.join(', ')}`);\n  return part('evidence', c.points, '');\n}\n\nfunction tierFor(score, tiers) {\n  if (score >= tiers.hot_min) return 'Hot';\n  return score >= tiers.warm_min ? 'Warm' : 'Cold';\n}\n\n// Returns { score, tier, score_reasons }. score is '' when the gate fails.\nfunction scoreLead(row, config) {\n  const failed = ['is_company_website', 'is_manufacturer']\n    .filter((f) => !isTrue(row[f]))\n    .map((f) => `${f} is ${known(row[f]).toLowerCase() || 'unknown'}`);\n  if (failed.length) return { score: '', tier: NOT_A_LEAD, score_reasons: `not scored: ${failed.join(', ')}` };\n  const parts = [\n    scoreLocation(row.location_found, config.location),\n    scoreProducts(row.products, config.products),\n    scoreSize(row.size_signal, config.size),\n    scoreContact(row, config.contact),\n    scoreEvidence(row, config.evidence),\n  ];\n  const score = parts.reduce((sum, p) => sum + p.points, 0);\n  const reasons = parts.map((p) => `${p.name} ${p.points}${p.note ? ` (${p.note})` : ''}`).join('; ');\n  return { score, tier: tierFor(score, config.tiers), score_reasons: reasons };\n}\n\n// Enriched rows to score: all of them when rescoreAll, otherwise only those with an empty scored_at.\n// One per domain, because rows are written back by domain.\nfunction pickRowsToScore(rows, rescoreAll) {\n  const seen = new Set();\n  return (rows || []).filter((r) => {\n    const domain = known(r && r.domain);\n    if (!domain || !String(r.enriched_at || '').trim() || seen.has(domain)) return false;\n    seen.add(domain);\n    return rescoreAll || !String(r.scored_at || '').trim();\n  });\n}\n\n// Sheet row: the domain to match on plus the score columns.\nfunction toScoreRow(row, config, now) {\n  return { domain: row.domain, ...scoreLead(row, config), scored_at: now };\n}\n\nconst CONFIG = {\n  \"tiers\": {\n    \"hot_min\": 70,\n    \"warm_min\": 40\n  },\n  \"location\": {\n    \"points\": 25,\n    \"partial_points\": 10,\n    \"target_places\": [\n      \"Nagpur\",\n      \"Hingna\",\n      \"Butibori\",\n      \"Kalmeshwar\",\n      \"Raipur\",\n      \"Bhilai\",\n      \"Durg\",\n      \"Urla\"\n    ],\n    \"partial_places\": [\n      \"Maharashtra\",\n      \"Chhattisgarh\",\n      \"Chattisgarh\",\n      \"Chhatisgarh\",\n      \"Mumbai\",\n      \"Pune\",\n      \"Nashik\",\n      \"Aurangabad\",\n      \"Thane\",\n      \"Kolhapur\",\n      \"Solapur\",\n      \"Amravati\",\n      \"Wardha\",\n      \"Chandrapur\",\n      \"Bhandara\",\n      \"Bilaspur\",\n      \"Korba\",\n      \"Raigarh\",\n      \"Rajnandgaon\"\n    ]\n  },\n  \"products\": {\n    \"points_by_match_count\": [\n      0,\n      8,\n      15,\n      25\n    ],\n    \"keywords\": {\n      \"auto components\": [\n        \"auto component\",\n        \"auto part\",\n        \"automotive\",\n        \"automobile\",\n        \"crank shaft\",\n        \"crankshaft\",\n        \"transaxle\",\n        \"transmission\",\n        \"tractor\",\n        \"gear\",\n        \"shaft\",\n        \"bush\",\n        \"sleeve\",\n        \"brake\",\n        \"clutch\",\n        \"engine\"\n      ],\n      \"steel\": [\n        \"steel\",\n        \"rolling mill\",\n        \"sponge iron\",\n        \"billet\",\n        \"ingot\",\n        \"tmt\",\n        \"wire rod\",\n        \"ferro alloy\"\n      ],\n      \"fabrication\": [\n        \"fabrication\",\n        \"fabricated\",\n        \"structure\",\n        \"structural\",\n        \"sheet metal\",\n        \"welding\",\n        \"racking\"\n      ],\n      \"engineering\": [\n        \"engineering\",\n        \"hydraulic\",\n        \"die\",\n        \"punch\",\n        \"punching\",\n        \"tool\",\n        \"tap\",\n        \"blade\",\n        \"pin\",\n        \"bolt\",\n        \"fastener\",\n        \"spare\",\n        \"pump\",\n        \"valve\"\n      ],\n      \"machining\": [\n        \"machining\",\n        \"machined\",\n        \"cnc\",\n        \"vmc\",\n        \"turned part\",\n        \"turned component\",\n        \"precision\"\n      ],\n      \"foundry\": [\n        \"foundry\",\n        \"casting\",\n        \"forging\"\n      ],\n      \"food processing\": [\n        \"food\",\n        \"flour\",\n        \"rice mill\",\n        \"spice\",\n        \"dairy\",\n        \"edible oil\",\n        \"snack\"\n      ],\n      \"FMCG\": [\n        \"fmcg\",\n        \"soap\",\n        \"detergent\",\n        \"cosmetic\",\n        \"consumer goods\",\n        \"beverage\"\n      ],\n      \"packaging\": [\n        \"packaging\",\n        \"carton\",\n        \"corrugated\",\n        \"pouch\",\n        \"container\"\n      ],\n      \"plastics\": [\n        \"plastic\",\n        \"polymer\",\n        \"pvc\",\n        \"hdpe\",\n        \"moulding\",\n        \"molding\"\n      ]\n    }\n  },\n  \"size\": {\n    \"full_points\": 20,\n    \"unknown_points\": 8,\n    \"low_points\": 3,\n    \"min_employees\": 20,\n    \"max_employees\": 500,\n    \"tiny_below\": 10,\n    \"large_above\": 1000,\n    \"min_locations\": 2,\n    \"max_plausible_locations\": 100,\n    \"employee_words\": [\n      \"employees\",\n      \"people\",\n      \"persons\",\n      \"workers\",\n      \"staff\",\n      \"manpower\",\n      \"workforce\",\n      \"professionals\",\n      \"associates\",\n      \"team members\"\n    ],\n    \"employee_adjectives\": [\n      \"skilled\",\n      \"dedicated\",\n      \"trained\",\n      \"qualified\",\n      \"experienced\",\n      \"highly\",\n      \"permanent\",\n      \"technical\",\n      \"full time\",\n      \"full-time\"\n    ],\n    \"employee_prefixes\": [\n      \"team of\",\n      \"workforce of\",\n      \"staff of\",\n      \"manpower of\",\n      \"strength of\",\n      \"employs\"\n    ],\n    \"site_words\": [\n      \"plants\",\n      \"locations\",\n      \"units\",\n      \"factories\",\n      \"facilities\",\n      \"branches\"\n    ],\n    \"site_adjectives\": [\n      \"different\",\n      \"manufacturing\",\n      \"production\",\n      \"separate\",\n      \"modern\",\n      \"independent\",\n      \"own\",\n      \"state-of-the-art\"\n    ],\n    \"several_words\": [\n      \"several\",\n      \"multiple\",\n      \"various\"\n    ]\n  },\n  \"contact\": {\n    \"email_points\": 20,\n    \"phone_points\": 10,\n    \"none_points\": 0\n  },\n  \"evidence\": {\n    \"points\": 10\n  }\n};\n\nconst rescoreAll = $('Scoring settings').first().json.rescore_all === true;\nconst now = new Date().toISOString();\nreturn pickRowsToScore($input.all().map((i) => i.json), rescoreAll)\n  .map((row) => ({ json: toScoreRow(row, CONFIG, now) }));"
+      }
+    },
+    {
+      "id": "b3f0c0a3-0005-4000-8000-000000000005",
+      "name": "Write scores",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        880,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "6gqDmjlTXcBA2mUU",
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID_PLACEHOLDER"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "leads"
+        },
+        "resource": "sheet",
+        "operation": "update",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "domain": "={{ $json.domain }}",
+            "score": "={{ $json.score }}",
+            "tier": "={{ $json.tier }}",
+            "score_reasons": "={{ $json.score_reasons }}",
+            "scored_at": "={{ $json.scored_at }}"
+          },
+          "matchingColumns": [
+            "domain"
+          ],
+          "schema": [
+            {
+              "id": "found_at",
+              "displayName": "found_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company_name",
+              "displayName": "company_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "domain",
+              "displayName": "domain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "searched_industry",
+              "displayName": "searched_industry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "searched_city",
+              "displayName": "searched_city",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_url",
+              "displayName": "source_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "snippet",
+              "displayName": "snippet",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "enriched_at",
+              "displayName": "enriched_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "is_company_website",
+              "displayName": "is_company_website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "is_manufacturer",
+              "displayName": "is_manufacturer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company_name_verified",
+              "displayName": "company_name_verified",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "products",
+              "displayName": "products",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "location_found",
+              "displayName": "location_found",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "size_signal",
+              "displayName": "size_signal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "contact_email",
+              "displayName": "contact_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "contact_phone",
+              "displayName": "contact_phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evidence",
+              "displayName": "evidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_pages",
+              "displayName": "source_pages",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tier",
+              "displayName": "tier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "score_reasons",
+              "displayName": "score_reasons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "scored_at",
+              "displayName": "scored_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run scoring": {
+      "main": [
+        [
+          {
+            "node": "Scoring settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scoring settings": {
+      "main": [
+        [
+          {
+            "node": "Read leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read leads": {
+      "main": [
+        [
+          {
+            "node": "Score rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score rows": {
+      "main": [
+        [
+          {
+            "node": "Write scores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

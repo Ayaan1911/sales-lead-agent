@@ -1,0 +1,47 @@
+{
+  "tiers": { "hot_min": 70, "warm_min": 40 },
+  "location": {
+    "points": 25,
+    "partial_points": 10,
+    "target_places": ["Nagpur", "Hingna", "Butibori", "Kalmeshwar", "Raipur", "Bhilai", "Durg", "Urla"],
+    "partial_places": [
+      "Maharashtra", "Chhattisgarh", "Chattisgarh", "Chhatisgarh",
+      "Mumbai", "Pune", "Nashik", "Aurangabad", "Thane", "Kolhapur", "Solapur", "Amravati", "Wardha", "Chandrapur", "Bhandara",
+      "Bilaspur", "Korba", "Raigarh", "Rajnandgaon"
+    ]
+  },
+  "products": {
+    "points_by_match_count": [0, 8, 15, 25],
+    "keywords": {
+      "auto components": ["auto component", "auto part", "automotive", "automobile", "crank shaft", "crankshaft", "transaxle", "transmission", "tractor", "gear", "shaft", "bush", "sleeve", "brake", "clutch", "engine"],
+      "steel": ["steel", "rolling mill", "sponge iron", "billet", "ingot", "tmt", "wire rod", "ferro alloy"],
+      "fabrication": ["fabrication", "fabricated", "structure", "structural", "sheet metal", "welding", "racking"],
+      "engineering": ["engineering", "hydraulic", "die", "punch", "punching", "tool", "tap", "blade", "pin", "bolt", "fastener", "spare", "pump", "valve"],
+      "machining": ["machining", "machined", "cnc", "vmc", "turned part", "turned component", "precision"],
+      "foundry": ["foundry", "casting", "forging"],
+      "food processing": ["food", "flour", "rice mill", "spice", "dairy", "edible oil", "snack"],
+      "FMCG": ["fmcg", "soap", "detergent", "cosmetic", "consumer goods", "beverage"],
+      "packaging": ["packaging", "carton", "corrugated", "pouch", "container"],
+      "plastics": ["plastic", "polymer", "pvc", "hdpe", "moulding", "molding"]
+    }
+  },
+  "size": {
+    "full_points": 20,
+    "unknown_points": 8,
+    "low_points": 3,
+    "min_employees": 20,
+    "max_employees": 500,
+    "tiny_below": 10,
+    "large_above": 1000,
+    "min_locations": 2,
+    "max_plausible_locations": 100,
+    "employee_words": ["employees", "people", "persons", "workers", "staff", "manpower", "workforce", "professionals", "associates", "team members"],
+    "employee_adjectives": ["skilled", "dedicated", "trained", "qualified", "experienced", "highly", "permanent", "technical", "full time", "full-time"],
+    "employee_prefixes": ["team of", "workforce of", "staff of", "manpower of", "strength of", "employs"],
+    "site_words": ["plants", "locations", "units", "factories", "facilities", "branches"],
+    "site_adjectives": ["different", "manufacturing", "production", "separate", "modern", "independent", "own", "state-of-the-art"],
+    "several_words": ["several", "multiple", "various"]
+  },
+  "contact": { "email_points": 20, "phone_points": 10, "none_points": 0 },
+  "evidence": { "points": 10 }
+}
