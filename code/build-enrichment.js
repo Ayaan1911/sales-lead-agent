@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { ENRICH_COLUMNS } = require('./enrichment.js');
 const { SHEET_COLUMNS } = require('./discovery.js');
+const { SWITCH_NOTE, llmSettingsNode, callLlmNode } = require('./llm-nodes.js');
 
 const SPREADSHEET_ID = process.env.SPREADSHEET_ID || 'SPREADSHEET_ID_PLACEHOLDER';
 const OUT_DIR = process.env.OUT_DIR || path.join(__dirname, '..', 'workflows');
@@ -107,28 +108,11 @@ const ifNode = (n, name, position, leftValue, operation) => ({
 const allColumns = [...SHEET_COLUMNS, ...ENRICH_COLUMNS];
 const updateColumns = ['domain', ...ENRICH_COLUMNS];
 
-const NOTE = 'To switch LLM provider change base_url and model here, then put the new key in the n8n credential "LLM" '
-  + '(Header Auth: name Authorization, value Bearer <key>). Nothing else changes. '
-  + 'Gemini: base_url https://generativelanguage.googleapis.com/v1beta/openai/ , model gemini-3.5-flash-lite. '
-  + 'DeepSeek: base_url https://api.deepseek.com , model deepseek-flash (use_json_mode true is optional). '
-  + 'pause_seconds is the wait before each LLM call; raise it if you see HTTP 429. max_rows is capped at 10.';
+const NOTE = `${SWITCH_NOTE} max_rows is capped at 10.`;
 
 const nodes = [
   { id: id(1), name: 'Run enrichment', type: 'n8n-nodes-base.manualTrigger', typeVersion: 1, position: [0, 0], parameters: {} },
-  {
-    id: id(2), name: 'LLM settings', type: 'n8n-nodes-base.set', typeVersion: 3.4, position: [220, 0],
-    parameters: {
-      assignments: { assignments: [
-        { id: 'a1', name: 'base_url', type: 'string', value: 'https://generativelanguage.googleapis.com/v1beta/openai/' },
-        { id: 'a2', name: 'model', type: 'string', value: 'gemini-3.5-flash-lite' },
-        { id: 'a3', name: 'use_json_mode', type: 'boolean', value: false },
-        { id: 'a4', name: 'pause_seconds', type: 'number', value: 10 },
-        { id: 'a5', name: 'max_rows', type: 'number', value: 10 },
-        { id: 'a6', name: 'note', type: 'string', value: NOTE },
-      ] },
-      includeOtherFields: false, options: {},
-    },
-  },
+  llmSettingsNode(id(2), [220, 0], [{ id: 'a5', name: 'max_rows', type: 'number', value: 10 }], NOTE),
   {
     id: id(3), name: 'Read leads', type: 'n8n-nodes-base.googleSheets', typeVersion: 4.7, position: [440, 0],
     alwaysOutputData: true, credentials: sheetsCred,
@@ -149,21 +133,7 @@ const nodes = [
     webhookId: 'b2f0c0a2-0000-4000-8000-0000000000bb',
     parameters: { resume: 'timeInterval', amount: "={{ $('LLM settings').first().json.pause_seconds }}", unit: 'seconds' },
   },
-  {
-    id: id(12), name: 'Call LLM', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [2420, 20],
-    // Built-in retry covers HTTP 429 and 5xx. n8n caps the wait between tries at 5 s (5 tries max);
-    // pause_seconds keeps the request rate low enough that this is rarely needed.
-    retryOnFail: true, maxTries: 5, waitBetweenTries: 5000,
-    onError: 'continueRegularOutput', // after the retries the row is skipped, the run continues
-    credentials: { httpHeaderAuth: { id: 'ftp0dyqMFjQFnJm0', name: 'LLM' } },
-    parameters: {
-      method: 'POST',
-      url: "={{ $('LLM settings').first().json.base_url.replace(/\\/+$/, '') + '/chat/completions' }}",
-      authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
-      sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.llm_request) }}',
-      options: { timeout: 90000 },
-    },
-  },
+  callLlmNode(id(12), [2420, 20]),
   code2(13, 'Build result', [2640, 120], buildResultCode, 'runOnceForEachItem'),
   ifNode(14, 'Write row?', [2860, 120], '={{ $json.skip }}', 'false'),
   {

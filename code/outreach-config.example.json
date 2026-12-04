@@ -1,0 +1,10 @@
+{
+  "sender": {
+    "sender_name": "[FILL IN]",
+    "company_name": "[FILL IN]",
+    "offer": "[FILL IN]",
+    "contact": "[FILL IN]"
+  },
+  "max_rows_per_run": 5,
+  "max_body_words": 140
+}

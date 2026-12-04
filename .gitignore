@@ -19,6 +19,9 @@ client_secret*.json
 client_secrets*.json
 token.json
 
+# Real sender details (commit only code/outreach-config.example.json)
+code/outreach-config.json
+
 # Exported lead data
 leads/
 exports/

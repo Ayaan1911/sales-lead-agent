@@ -23,24 +23,27 @@ To delete all n8n data as well: `docker compose down -v`.
 | `workflows/discovery.json` | form | Finds companies with Tavily and appends new ones |
 | `workflows/enrichment.json` | manual | Reads up to 10 rows with an empty `enriched_at`, fetches their website, extracts facts with an LLM, writes them to the same row |
 | `workflows/scoring.json` | manual | Scores enriched rows with a fixed rubric in code (no LLM) and writes the score and tier to the same row |
+| `workflows/drafts.json` | manual | Writes an email for up to 5 Hot leads with a business email and saves each as a Gmail **draft**; never sends |
 
 The `leads` tab needs these headers after the discovery ones: from cell `I1`
 `enriched_at, is_company_website, is_manufacturer, company_name_verified, products, location_found, size_signal, contact_email, contact_phone, evidence, source_pages`
-and from cell `T1`
+from cell `T1`
 `score, tier, score_reasons, scored_at`
+and from cell `X1` (widen the tab to 28 columns first)
+`draft_status, draft_id, drafted_at, draft_subject, draft_body`
 
-n8n credentials (entered in the n8n UI only): `Google Sheets account` (Google Sheets OAuth2), `Tavily` and `LLM` (both Header Auth, name `Authorization`, value `Bearer <key>`).
+n8n credentials (entered in the n8n UI only): `Google Sheets account` (Google Sheets OAuth2), `Gmail account` (Gmail OAuth2), `Tavily` and `LLM` (both Header Auth, name `Authorization`, value `Bearer <key>`).
 
 The committed workflows contain `SPREADSHEET_ID_PLACEHOLDER`. After importing, pick your spreadsheet in each Google Sheets node, or build local copies outside the repo with the ID filled in:
 
 ```
 $env:SPREADSHEET_ID = "<id>"; $env:OUT_DIR = "<folder outside the repo>"
-node code/build-discovery.js; node code/build-enrichment.js; node code/build-scoring.js
+node code/build-discovery.js; node code/build-enrichment.js; node code/build-scoring.js; node code/build-drafts.js
 ```
 
 ## LLM provider
 
-The provider is set in the **LLM settings** node at the start of the enrichment workflow. It uses the OpenAI-compatible chat completions format.
+The provider is set in the **LLM settings** node of the Enrichment and Drafts workflows (defaults in `code/llm-nodes.js`). It uses the OpenAI-compatible chat completions format.
 
 | Value | Gemini (default) | DeepSeek |
 |---|---|---|
@@ -49,7 +52,7 @@ The provider is set in the **LLM settings** node at the start of the enrichment 
 
 To switch to DeepSeek, change those two values and replace only the key in the n8n credential `LLM` (keep the name and the `Bearer ` prefix). `use_json_mode` can optionally be set to `true`. Values were taken from the [Gemini](https://ai.google.dev/gemini-api/docs/openai) and [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing) docs; model names change, so check them there. Free-tier limits are shown per project in Google AI Studio; raise `pause_seconds` if you hit HTTP 429.
 
-Changes to `base_url` or `model` made in the n8n UI are overwritten if the workflow is re-imported; change `code/build-enrichment.js` too if you want them to stick.
+Changes to `base_url` or `model` made in the n8n UI are overwritten if the workflow is re-imported; change `code/llm-nodes.js` too if you want them to stick.
 
 ## Enrichment behaviour
 
@@ -70,8 +73,26 @@ To change the rubric: edit the config, run `node code/build-scoring.js` (with `S
 - Product fit counts keyword matches, so a long product list reaches full points easily, and a trader can match as well as a maker.
 - Location matches place names in the address text; a street such as "Nagpur Road" in another city would count.
 
+## Email drafts
+
+Sender details are kept out of git. The committed `workflows/drafts.json` holds placeholders, and the Drafts workflow refuses to run while any value is still in square brackets. To set it up:
+
+1. Create the real config from the example: `Copy-Item code/outreach-config.example.json code/outreach-config.json`
+2. Fill in the four `sender` values in `code/outreach-config.json` (it is in `.gitignore`).
+3. Build into a folder **outside the repository**, with your spreadsheet ID:
+
+   ```
+   $env:SPREADSHEET_ID = "<id>"; $env:OUT_DIR = "$env:TEMP\sales-build"
+   node code/build-drafts.js
+   docker compose cp "$env:OUT_DIR\drafts.json" n8n:/tmp/drafts.json
+   docker compose exec n8n n8n import:workflow --input=/tmp/drafts.json
+   ```
+4. Refresh n8n in the browser.
+
+Repeat steps 2 to 4 whenever the sender details change. A build written inside the repository always uses the placeholders, so the real values cannot end up in the committed workflow. Rules, checks and `draft_status` values are in `docs/outreach.md`.
+
 ## Tests
 
 ```
-node --test code/discovery.test.js code/enrichment.test.js code/scoring.test.js
+node --test code/discovery.test.js code/enrichment.test.js code/scoring.test.js code/drafts.test.js
 ```
