@@ -1,5 +1,5 @@
-// Generates workflows/discovery.json and workflows/setup-sheet.json so the Code nodes contain
-// the exact, tested logic of code/discovery.js. Run: node code/build-discovery.js
+// Generates workflows/discovery.json so the Code nodes contain the exact, tested logic of
+// code/discovery.js. Run: node code/build-discovery.js
 // SPREADSHEET_ID (env) is wired into the nodes; default is a placeholder.
 // OUT_DIR (env) defaults to workflows/. Use an out-of-repo dir for builds with the real ID.
 const fs = require('fs');
@@ -123,41 +123,6 @@ chain.slice(0, -1).forEach((name, i) => {
 const settings = { executionOrder: 'v1', timezone: 'Asia/Kolkata' };
 const discovery = { id: '31HV53A5PwTmh6jc', name: 'Discovery', nodes, connections, active: false, settings };
 
-// One-time setup: add the "leads" tab and write the header row. Safe to re-run:
-// if the tab already exists that call fails (continue on error) and the headers are rewritten.
-const sheetsApi = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}`;
-const googleHttp = (id, name, position, params, extra = {}) => ({
-  id, name, type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position,
-  credentials: sheetsCred, ...extra,
-  parameters: {
-    authentication: 'predefinedCredentialType', nodeCredentialType: 'googleSheetsOAuth2Api',
-    sendBody: true, specifyBody: 'json', options: { timeout: 30000 }, ...params,
-  },
-});
-const setup = {
-  id: 'SalesSheetSetup1',
-  name: 'Setup sheet (run once)',
-  nodes: [
-    { id: 'b1f0c0a1-0101-4000-8000-000000000101', name: 'Run setup', type: 'n8n-nodes-base.manualTrigger', typeVersion: 1, position: [0, 0], parameters: {} },
-    googleHttp('b1f0c0a1-0102-4000-8000-000000000102', 'Add leads tab', [220, 0], {
-      method: 'POST', url: `${sheetsApi}:batchUpdate`,
-      jsonBody: JSON.stringify({ requests: [{ addSheet: { properties: { title: 'leads' } } }] }),
-    }, { onError: 'continueRegularOutput' }),
-    googleHttp('b1f0c0a1-0103-4000-8000-000000000103', 'Write header row', [440, 0], {
-      method: 'PUT', url: `${sheetsApi}/values/leads!A1:H1?valueInputOption=RAW`,
-      jsonBody: JSON.stringify({ values: [SHEET_COLUMNS] }),
-    }),
-  ],
-  connections: {
-    'Run setup': { main: [[{ node: 'Add leads tab', type: 'main', index: 0 }]] },
-    'Add leads tab': { main: [[{ node: 'Write header row', type: 'main', index: 0 }]] },
-  },
-  active: false,
-  settings,
-};
-
 fs.mkdirSync(OUT_DIR, { recursive: true });
-for (const [file, wf] of [['discovery.json', discovery], ['setup-sheet.json', setup]]) {
-  fs.writeFileSync(path.join(OUT_DIR, file), JSON.stringify(wf, null, 2) + '\n');
-  console.log('wrote', path.join(OUT_DIR, file));
-}
+fs.writeFileSync(path.join(OUT_DIR, 'discovery.json'), JSON.stringify(discovery, null, 2) + '\n');
+console.log('wrote', path.join(OUT_DIR, 'discovery.json'));

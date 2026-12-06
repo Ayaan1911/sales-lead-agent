@@ -1,6 +1,6 @@
 {
   "id": "SalesSheetSetup1",
-  "name": "Setup sheet (run once)",
+  "name": "Setup sheet",
   "nodes": [
     {
       "id": "b1f0c0a1-0101-4000-8000-000000000101",
@@ -19,7 +19,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        220,
+        200,
         0
       ],
       "credentials": {
@@ -32,23 +32,23 @@
       "parameters": {
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googleSheetsOAuth2Api",
-        "sendBody": true,
-        "specifyBody": "json",
         "options": {
           "timeout": 30000
         },
         "method": "POST",
         "url": "https://sheets.googleapis.com/v4/spreadsheets/SPREADSHEET_ID_PLACEHOLDER:batchUpdate",
+        "sendBody": true,
+        "specifyBody": "json",
         "jsonBody": "{\"requests\":[{\"addSheet\":{\"properties\":{\"title\":\"leads\"}}}]}"
       }
     },
     {
       "id": "b1f0c0a1-0103-4000-8000-000000000103",
-      "name": "Write header row",
+      "name": "Read header",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        440,
+        400,
         0
       ],
       "credentials": {
@@ -60,14 +60,132 @@
       "parameters": {
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {
+          "timeout": 30000
+        },
+        "method": "GET",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/SPREADSHEET_ID_PLACEHOLDER/values/leads!1:1"
+      }
+    },
+    {
+      "id": "b1f0c0a1-0104-4000-8000-000000000104",
+      "name": "Read tab size",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "6gqDmjlTXcBA2mUU",
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {
+          "timeout": 30000
+        },
+        "method": "GET",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/SPREADSHEET_ID_PLACEHOLDER?fields=sheets.properties"
+      }
+    },
+    {
+      "id": "b1f0c0a1-0105-4000-8000-000000000105",
+      "name": "Check header",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const want = [\"found_at\",\"company_name\",\"website\",\"domain\",\"searched_industry\",\"searched_city\",\"source_url\",\"snippet\",\"enriched_at\",\"is_company_website\",\"is_manufacturer\",\"company_name_verified\",\"products\",\"location_found\",\"size_signal\",\"contact_email\",\"contact_phone\",\"evidence\",\"source_pages\",\"score\",\"tier\",\"score_reasons\",\"scored_at\",\"draft_status\",\"draft_id\",\"drafted_at\",\"draft_subject\",\"draft_body\",\"my_is_manufacturer\",\"my_tier\"];\nconst dropdowns = {\"my_is_manufacturer\":[\"true\",\"false\"],\"my_tier\":[\"Hot\",\"Warm\",\"Cold\",\"Not a lead\"]};\nconst have = ($('Read header').first().json.values || [[]])[0];\nconst wrong = have.findIndex((h, i) => h !== want[i]);\nif (wrong >= 0) throw new Error('The header row differs from the expected one at column ' + (wrong + 1) + ' (\"' + have[wrong] + '\"). Nothing was written.');\nconst tab = $json.sheets.map((s) => s.properties).find((p) => p.title === 'leads');\nconst requests = [{ updateSheetProperties: {\n  properties: { sheetId: tab.sheetId, gridProperties: { columnCount: Math.max(tab.gridProperties.columnCount, want.length) } },\n  fields: 'gridProperties.columnCount',\n} }];\nfor (const [name, values] of Object.entries(dropdowns)) {\n  const col = want.indexOf(name);\n  requests.push({ setDataValidation: {\n    range: { sheetId: tab.sheetId, startRowIndex: 1, startColumnIndex: col, endColumnIndex: col + 1 },\n    rule: { condition: { type: 'ONE_OF_LIST', values: values.map((v) => ({ userEnteredValue: v })) }, showCustomUi: true, strict: true },\n  } });\n}\nreturn { json: { request: { requests } } };"
+      }
+    },
+    {
+      "id": "b1f0c0a1-0106-4000-8000-000000000106",
+      "name": "Widen tab and add dropdowns",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "6gqDmjlTXcBA2mUU",
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {
+          "timeout": 30000
+        },
+        "method": "POST",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/SPREADSHEET_ID_PLACEHOLDER:batchUpdate",
         "sendBody": true,
         "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}"
+      }
+    },
+    {
+      "id": "b1f0c0a1-0107-4000-8000-000000000107",
+      "name": "Write header row",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "6gqDmjlTXcBA2mUU",
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
         "options": {
           "timeout": 30000
         },
         "method": "PUT",
-        "url": "https://sheets.googleapis.com/v4/spreadsheets/SPREADSHEET_ID_PLACEHOLDER/values/leads!A1:H1?valueInputOption=RAW",
-        "jsonBody": "{\"values\":[[\"found_at\",\"company_name\",\"website\",\"domain\",\"searched_industry\",\"searched_city\",\"source_url\",\"snippet\"]]}"
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/SPREADSHEET_ID_PLACEHOLDER/values/leads!A1:AD1?valueInputOption=RAW",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"values\":[[\"found_at\",\"company_name\",\"website\",\"domain\",\"searched_industry\",\"searched_city\",\"source_url\",\"snippet\",\"enriched_at\",\"is_company_website\",\"is_manufacturer\",\"company_name_verified\",\"products\",\"location_found\",\"size_signal\",\"contact_email\",\"contact_phone\",\"evidence\",\"source_pages\",\"score\",\"tier\",\"score_reasons\",\"scored_at\",\"draft_status\",\"draft_id\",\"drafted_at\",\"draft_subject\",\"draft_body\",\"my_is_manufacturer\",\"my_tier\"]]}"
+      }
+    },
+    {
+      "id": "b1f0c0a1-0108-4000-8000-000000000108",
+      "name": "Read header back",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1400,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "6gqDmjlTXcBA2mUU",
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {
+          "timeout": 30000
+        },
+        "method": "GET",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/SPREADSHEET_ID_PLACEHOLDER/values/leads!1:1"
       }
     }
   ],
@@ -87,7 +205,62 @@
       "main": [
         [
           {
+            "node": "Read header",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read header": {
+      "main": [
+        [
+          {
+            "node": "Read tab size",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read tab size": {
+      "main": [
+        [
+          {
+            "node": "Check header",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check header": {
+      "main": [
+        [
+          {
+            "node": "Widen tab and add dropdowns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Widen tab and add dropdowns": {
+      "main": [
+        [
+          {
             "node": "Write header row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write header row": {
+      "main": [
+        [
+          {
+            "node": "Read header back",
             "type": "main",
             "index": 0
           }
