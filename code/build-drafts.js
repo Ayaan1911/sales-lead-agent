@@ -26,7 +26,9 @@ const configFile = insideRepo
   ? path.join(__dirname, 'outreach-config.example.json')
   : process.env.OUTREACH_CONFIG || path.join(__dirname, 'outreach-config.json'); // env: used by tests
 if (!fs.existsSync(configFile)) throw new Error('Missing ' + configFile + ': copy code/outreach-config.example.json to code/outreach-config.json and fill it in.');
-const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+// Place names (for the short area in the email) are read from the scoring config; the rubric is not changed.
+const { target_places, partial_places } = require('./scoring-config.json').location;
+const config = { ...JSON.parse(fs.readFileSync(configFile, 'utf8')), places: [...target_places, ...partial_places] };
 const code = (body) => `${lib}\n\nconst CONFIG = ${JSON.stringify(config, null, 2)};\n\n${body}`;
 
 // ---- Code node bodies (n8n globals live here, never in the tested lib) ----
@@ -43,7 +45,7 @@ return [
 ];`);
 
 const buildPromptCode = code(`const s = $('LLM settings').first().json;
-return { json: { lead: $json.lead, llm_request: buildEmailRequest(s.model, $json.lead, CONFIG.sender, s.use_json_mode === true) } };`);
+return { json: { lead: $json.lead, llm_request: buildEmailRequest(s.model, $json.lead, CONFIG, s.use_json_mode === true) } };`);
 
 const checkReplyCode = code(`return { json: checkReply($('Build prompt').item.json.lead, $json, CONFIG) };`);
 

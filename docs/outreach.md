@@ -14,7 +14,7 @@ The verified company name, products, location, the supporting quotes for those f
 
 ## The email
 
-At most about 120 words, one or two facts from the row, a question about a short call, and a line saying the message can be ignored. The signature is added by code from the sender details.
+Code writes the greeting `Hello <company name> team,` and the signature (from the sender details). The model writes only the text between them: at most 110 words (it is asked for about 80), addressed to "you", naming one or two products from the row and the area (place names only, never a street or postal address), no praise words, a question about a short call, and a line saying the message can be ignored. The model is given the product names and area only, not the website quotes.
 
 ## Checks in code
 
